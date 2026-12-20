@@ -1,0 +1,11 @@
+# Copy to .dev.vars for local `wrangler dev` testing (never commit .dev.vars).
+# For production, set only the secrets you want to enforce via `npx wrangler secret put <NAME>`.
+
+# Optional: require Authorization: Bearer <token> or X-Webhook-Secret: <token>
+PROXY_AUTH_TOKEN=local-dev-proxy-token
+
+# Optional: require HMAC-SHA256 signature in X-Hub-Signature-256 or X-Signature-256
+# WEBHOOK_HMAC_SECRET=local-dev-hmac-secret
+
+# Optional: injected as X-N8N-Proxy-Secret on upstream requests to your n8n instance
+ORIGIN_SHARED_SECRET=local-dev-origin-secret

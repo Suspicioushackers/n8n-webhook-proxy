@@ -1,0 +1,102 @@
+services:
+  - type: web
+    name: n8n
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      # Render reverse proxy & public URL settings
+      - key: N8N_HOST
+        sync: false
+      - key: N8N_PROTOCOL
+        value: https
+      - key: N8N_PROXY_HOPS
+        value: "1"
+      - key: N8N_SECURE_COOKIE
+        value: "true"
+      - key: N8N_EDITOR_BASE_URL
+        sync: false
+      - key: N8N_WEBHOOK_URL
+        sync: false
+      - key: N8N_ENCRYPTION_KEY
+        generateValue: true
+      - key: GENERIC_TIMEZONE
+        value: UTC
+
+      # Memory caps & OOM guard for 512 MB RAM (main + internal JS runner)
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=256
+      - key: N8N_RUNNERS_MAX_OLD_SPACE_SIZE
+        value: "96"
+      - key: N8N_MEMORY_GUARD_ENABLED
+        value: "true"
+      - key: N8N_MEMORY_GUARD_HOLD_LEVEL
+        value: "0.8"
+      - key: N8N_MEMORY_GUARD_RESUME_LEVEL
+        value: "0.75"
+      - key: N8N_MEMORY_GUARD_STOP_LEVEL
+        value: "0.85"
+      - key: N8N_MEMORY_GUARD_CRITICAL_LEVEL
+        value: "0.95"
+      - key: NODES_MERGE_SQL_SANDBOX_MEMORY_LIMIT_MB
+        value: "32"
+      - key: N8N_CACHE_BACKEND
+        value: memory
+      - key: N8N_CACHE_MEMORY_MAX_SIZE
+        value: "2097152"
+
+      # 0.1 CPU concurrency & task-runner handshake timeouts
+      - key: N8N_CONCURRENCY_PRODUCTION_LIMIT
+        value: "1"
+      - key: N8N_CONCURRENCY_EVALUATION_LIMIT
+        value: "1"
+      - key: N8N_RUNNERS_MAX_CONCURRENCY
+        value: "1"
+      - key: N8N_RUNNERS_GRANT_TOKEN_TTL
+        value: "60"
+      - key: N8N_RUNNERS_TASK_ACCEPT_TIMEOUT
+        value: "10"
+      - key: N8N_RUNNERS_TASK_REQUEST_TIMEOUT
+        value: "120"
+      - key: N8N_RUNNERS_HEARTBEAT_INTERVAL
+        value: "60"
+
+      # Database settings (Render Free has an ephemeral filesystem, so use external Postgres e.g. Neon/Supabase)
+      - key: DB_TYPE
+        value: postgresdb
+      - key: DB_POSTGRESDB_HOST
+        sync: false
+      - key: DB_POSTGRESDB_PORT
+        value: "5432"
+      - key: DB_POSTGRESDB_DATABASE
+        sync: false
+      - key: DB_POSTGRESDB_USER
+        sync: false
+      - key: DB_POSTGRESDB_PASSWORD
+        sync: false
+      - key: DB_POSTGRESDB_SSL_ENABLED
+        value: "true"
+      - key: DB_POSTGRESDB_POOL_SIZE
+        value: "1"
+      - key: DB_POSTGRESDB_CONNECTION_TIMEOUT
+        value: "30000"
+      - key: DB_STARTUP_CONNECT_MAX_RETRIES
+        value: "5"
+      - key: DB_SQLITE_POOL_SIZE
+        value: "1"
+
+      # Execution pruning to prevent DB & UI memory growth
+      - key: EXECUTIONS_DATA_PRUNE
+        value: "true"
+      - key: EXECUTIONS_DATA_MAX_AGE
+        value: "24"
+      - key: EXECUTIONS_DATA_PRUNE_MAX_COUNT
+        value: "200"
+      - key: EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL
+        value: "15"
+      - key: EXECUTIONS_DATA_PRUNE_SOFT_DELETE_INTERVAL
+        value: "30"
+      - key: EXECUTIONS_DATA_MAX_DISPLAY_SIZE
+        value: "10485760"
