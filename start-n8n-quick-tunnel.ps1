@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $false)]
-    [string]$WebhookUrl = "https://n8n-webhook-proxy.seenivasans359.workers.dev/"
+    [string]$WebhookUrl = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -10,35 +10,37 @@ if (-not (Get-Command cloudflared -ErrorAction SilentlyContinue)) {
     exit 1
 }
 
-$env:N8N_WEBHOOK_URL = $WebhookUrl
-$env:WEBHOOK_URL = $WebhookUrl
-try {
-    $uri = [System.Uri]$WebhookUrl
-    $env:N8N_HOST = $uri.Host
-} catch {
-    Write-Error "Invalid -WebhookUrl: $WebhookUrl"
-    exit 1
+if ($WebhookUrl) {
+    $env:N8N_WEBHOOK_URL = $WebhookUrl
+    $env:WEBHOOK_URL = $WebhookUrl
+    try {
+        $uri = [System.Uri]$WebhookUrl
+        $env:N8N_HOST = $uri.Host
+    } catch {
+        Write-Error "Invalid -WebhookUrl: $WebhookUrl"
+        exit 1
+    }
 }
 
 $composeFile = Join-Path $PSScriptRoot "docker-compose.yml"
-Write-Host "Starting local n8n container on http://127.0.0.1:5678 ..."
+Write-Host "Starting local n8n + Rust webhook-proxy containers (0.1 CPU / 512 MB RAM limits)..."
 
 if (Get-Command docker-compose -ErrorAction SilentlyContinue) {
-    & docker-compose -f $composeFile up -d
+    & docker-compose -f $composeFile up -d --build
 } else {
-    & docker compose -f $composeFile up -d
+    & docker compose -f $composeFile up -d --build
 }
 if ($LASTEXITCODE -ne 0) {
-    Write-Error "Failed to start n8n container. Make sure Docker Desktop is running."
+    Write-Error "Failed to start containers. Make sure Docker Desktop is running."
     exit 1
 }
 
-Write-Host "Waiting for n8n healthcheck at http://127.0.0.1:5678/healthz ..."
+Write-Host "Waiting for Rust webhook-proxy healthcheck at http://127.0.0.1:8787/healthz ..."
 $healthy = $false
-for ($i = 0; $i -lt 30; $i++) {
+for ($i = 0; $i -lt 45; $i++) {
     try {
-        $resp = Invoke-RestMethod -Uri "http://127.0.0.1:5678/healthz" -TimeoutSec 2
-        if ($resp.status -eq "ok") {
+        $resp = Invoke-RestMethod -Uri "http://127.0.0.1:8787/healthz" -TimeoutSec 2
+        if ($resp.ok -eq $true) {
             $healthy = $true
             break
         }
@@ -47,7 +49,7 @@ for ($i = 0; $i -lt 30; $i++) {
     }
 }
 if (-not $healthy) {
-    Write-Error "Timed out waiting for n8n at http://127.0.0.1:5678/healthz."
+    Write-Error "Timed out waiting for Rust webhook-proxy at http://127.0.0.1:8787/healthz."
     exit 1
 }
 
@@ -56,9 +58,9 @@ if (Test-Path $logFile) {
     Remove-Item $logFile -Force
 }
 
-Write-Host "Starting free Cloudflare Quick Tunnel (trycloudflare.com)..."
+Write-Host "Starting free Cloudflare Quick Tunnel (trycloudflare.com) -> http://127.0.0.1:8787 ..."
 $tunnelProc = Start-Process -FilePath "cloudflared" `
-    -ArgumentList @("tunnel", "--url", "http://127.0.0.1:5678", "--protocol", "http2", "--no-autoupdate") `
+    -ArgumentList @("tunnel", "--url", "http://127.0.0.1:8787", "--protocol", "http2", "--no-autoupdate") `
     -RedirectStandardError $logFile `
     -PassThru `
     -NoNewWindow
@@ -85,26 +87,11 @@ if (-not $tunnelUrl) {
     exit 1
 }
 
-Write-Host "Quick Tunnel URL: $tunnelUrl"
-Write-Host "Updating Cloudflare Worker N8N_ORIGIN_URL..."
-
-Push-Location $PSScriptRoot
-try {
-    $env:WRANGLER_LOG = "none"
-    & "$PSScriptRoot\node_modules\.bin\wrangler.cmd" deploy --var "N8N_ORIGIN_URL:$tunnelUrl"
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "Failed to update Worker N8N_ORIGIN_URL."
-        exit 1
-    }
-} finally {
-    Pop-Location
-}
-
 Write-Host ""
 Write-Host "Ready!"
-Write-Host "  n8n Editor UI : http://127.0.0.1:5678"
-Write-Host "  Webhook Proxy : $WebhookUrl"
-Write-Host "  Quick Tunnel  : $tunnelUrl"
+Write-Host "  n8n Editor UI       : http://127.0.0.1:5678"
+Write-Host "  Rust Webhook Proxy  : http://127.0.0.1:8787"
+Write-Host "  Public Quick Tunnel : $tunnelUrl"
 Write-Host "Keep this window open while using the Quick Tunnel. Press Ctrl+C to stop cloudflared."
 try {
     Wait-Process -Id $tunnelProc.Id

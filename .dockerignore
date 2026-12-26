@@ -1,0 +1,10 @@
+target/
+node_modules/
+.wrangler/
+dist/
+.git/
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+.cloudflared-quick-tunnel.log

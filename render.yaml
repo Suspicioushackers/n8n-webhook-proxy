@@ -1,15 +1,42 @@
 services:
   - type: web
-    name: n8n
+    name: n8n-webhook-proxy
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /healthz
     envVars:
+      - key: N8N_ORIGIN_URL
+        sync: false
+      - key: ALLOWED_PATH_PREFIXES
+        value: /webhook/,/webhook-test/,/webhook-waiting/
+      - key: MAX_BODY_BYTES
+        value: "1048576"
+      - key: UPSTREAM_TIMEOUT_SECS
+        value: "60"
+      - key: MAX_CONCURRENT_REQUESTS
+        value: "32"
+      - key: PROXY_AUTH_TOKEN
+        sync: false
+      - key: WEBHOOK_HMAC_SECRET
+        sync: false
+      - key: ORIGIN_SHARED_SECRET
+        sync: false
+
+  - type: web
+    name: n8n
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.n8n
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
       # Render reverse proxy & public URL settings
       - key: N8N_HOST
         sync: false
+      - key: N8N_LISTEN_ADDRESS
+        value: 0.0.0.0
       - key: N8N_PROTOCOL
         value: https
       - key: N8N_PROXY_HOPS
@@ -27,17 +54,17 @@ services:
 
       # Memory caps & OOM guard for 512 MB RAM (main + internal JS runner)
       - key: NODE_OPTIONS
-        value: --max-old-space-size=256
+        value: --max-old-space-size=352 --dns-result-order=ipv4first
       - key: N8N_RUNNERS_MAX_OLD_SPACE_SIZE
-        value: "96"
+        value: "64"
       - key: N8N_MEMORY_GUARD_ENABLED
         value: "true"
       - key: N8N_MEMORY_GUARD_HOLD_LEVEL
-        value: "0.8"
-      - key: N8N_MEMORY_GUARD_RESUME_LEVEL
-        value: "0.75"
-      - key: N8N_MEMORY_GUARD_STOP_LEVEL
         value: "0.85"
+      - key: N8N_MEMORY_GUARD_RESUME_LEVEL
+        value: "0.8"
+      - key: N8N_MEMORY_GUARD_STOP_LEVEL
+        value: "0.9"
       - key: N8N_MEMORY_GUARD_CRITICAL_LEVEL
         value: "0.95"
       - key: NODES_MERGE_SQL_SANDBOX_MEMORY_LIMIT_MB
@@ -55,7 +82,7 @@ services:
       - key: N8N_RUNNERS_MAX_CONCURRENCY
         value: "1"
       - key: N8N_RUNNERS_GRANT_TOKEN_TTL
-        value: "60"
+        value: "180"
       - key: N8N_RUNNERS_TASK_ACCEPT_TIMEOUT
         value: "10"
       - key: N8N_RUNNERS_TASK_REQUEST_TIMEOUT
@@ -63,7 +90,7 @@ services:
       - key: N8N_RUNNERS_HEARTBEAT_INTERVAL
         value: "60"
 
-      # Database settings (Render Free has an ephemeral filesystem, so use external Postgres e.g. Neon/Supabase)
+      # Database settings (Render Free has an ephemeral filesystem and no IPv6, so use external Postgres IPv4/Session Pooler)
       - key: DB_TYPE
         value: postgresdb
       - key: DB_POSTGRESDB_HOST
@@ -78,10 +105,16 @@ services:
         sync: false
       - key: DB_POSTGRESDB_SSL_ENABLED
         value: "true"
+      - key: DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED
+        value: "false"
       - key: DB_POSTGRESDB_POOL_SIZE
         value: "1"
       - key: DB_POSTGRESDB_CONNECTION_TIMEOUT
         value: "30000"
+      - key: DB_PING_INTERVAL_SECONDS
+        value: "5"
+      - key: DB_PING_TIMEOUT_MS
+        value: "15000"
       - key: DB_STARTUP_CONNECT_MAX_RETRIES
         value: "5"
       - key: DB_SQLITE_POOL_SIZE

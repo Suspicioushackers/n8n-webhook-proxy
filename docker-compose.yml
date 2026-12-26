@@ -10,22 +10,22 @@ services:
     ports:
       - "127.0.0.1:5678:5678"
     environment:
-      - N8N_HOST=${N8N_HOST:-n8n-webhook-proxy.seenivasans359.workers.dev}
+      - N8N_HOST=${N8N_HOST:-127.0.0.1}
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
       - N8N_EDITOR_BASE_URL=${N8N_EDITOR_BASE_URL:-http://127.0.0.1:5678}
-      - N8N_WEBHOOK_URL=${N8N_WEBHOOK_URL:-https://n8n-webhook-proxy.seenivasans359.workers.dev/}
+      - N8N_WEBHOOK_URL=${N8N_WEBHOOK_URL:-http://127.0.0.1:8787/}
       - N8N_PROXY_HOPS=1
       - N8N_SECURE_COOKIE=${N8N_SECURE_COOKIE:-false}
       - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-UTC}
 
       # Memory caps & OOM guard for 512 MB RAM (main + internal JS runner)
-      - NODE_OPTIONS=--max-old-space-size=256
-      - N8N_RUNNERS_MAX_OLD_SPACE_SIZE=96
+      - NODE_OPTIONS=--max-old-space-size=352 --dns-result-order=ipv4first
+      - N8N_RUNNERS_MAX_OLD_SPACE_SIZE=64
       - N8N_MEMORY_GUARD_ENABLED=true
-      - N8N_MEMORY_GUARD_HOLD_LEVEL=0.8
-      - N8N_MEMORY_GUARD_RESUME_LEVEL=0.75
-      - N8N_MEMORY_GUARD_STOP_LEVEL=0.85
+      - N8N_MEMORY_GUARD_HOLD_LEVEL=0.85
+      - N8N_MEMORY_GUARD_RESUME_LEVEL=0.8
+      - N8N_MEMORY_GUARD_STOP_LEVEL=0.9
       - N8N_MEMORY_GUARD_CRITICAL_LEVEL=0.95
       - NODES_MERGE_SQL_SANDBOX_MEMORY_LIMIT_MB=32
       - N8N_CACHE_BACKEND=memory
@@ -35,13 +35,15 @@ services:
       - N8N_CONCURRENCY_PRODUCTION_LIMIT=1
       - N8N_CONCURRENCY_EVALUATION_LIMIT=1
       - N8N_RUNNERS_MAX_CONCURRENCY=1
-      - N8N_RUNNERS_GRANT_TOKEN_TTL=60
+      - N8N_RUNNERS_GRANT_TOKEN_TTL=180
       - N8N_RUNNERS_TASK_ACCEPT_TIMEOUT=10
       - N8N_RUNNERS_TASK_REQUEST_TIMEOUT=120
       - N8N_RUNNERS_HEARTBEAT_INTERVAL=60
 
-      # SQLite pool & execution pruning
+      # SQLite pool, ping tolerance & execution pruning
       - DB_SQLITE_POOL_SIZE=1
+      - DB_PING_INTERVAL_SECONDS=5
+      - DB_PING_TIMEOUT_MS=15000
       - EXECUTIONS_DATA_PRUNE=true
       - EXECUTIONS_DATA_MAX_AGE=24
       - EXECUTIONS_DATA_PRUNE_MAX_COUNT=200
@@ -52,7 +54,36 @@ services:
       - n8n_data:/home/node/.n8n
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5678/healthz || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 240s
+
+  webhook-proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    cpus: "0.1"
+    mem_limit: 512m
+    depends_on:
+      n8n:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      - PORT=8787
+      - N8N_ORIGIN_URL=${N8N_ORIGIN_URL:-http://n8n:5678}
+      - ALLOWED_PATH_PREFIXES=${ALLOWED_PATH_PREFIXES:-/webhook/,/webhook-test/,/webhook-waiting/}
+      - MAX_BODY_BYTES=${MAX_BODY_BYTES:-1048576}
+      - UPSTREAM_TIMEOUT_SECS=${UPSTREAM_TIMEOUT_SECS:-60}
+      - MAX_CONCURRENT_REQUESTS=${MAX_CONCURRENT_REQUESTS:-32}
+      - PROXY_AUTH_TOKEN=${PROXY_AUTH_TOKEN:-}
+      - WEBHOOK_HMAC_SECRET=${WEBHOOK_HMAC_SECRET:-}
+      - ORIGIN_SHARED_SECRET=${ORIGIN_SHARED_SECRET:-}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/n8n-webhook-proxy", "--healthcheck"]
       interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 90s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
